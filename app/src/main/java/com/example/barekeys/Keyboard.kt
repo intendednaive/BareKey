@@ -26,6 +26,7 @@ class Keyboard : InputMethodService() {
     private lateinit var bar: LinearLayout
     private val slots = mutableListOf<TextView>()
     private var secret = false
+    private var address = false
     private var undo: Pair<String, String>? = null
 
     override fun onCreateInputView(): View {
@@ -74,11 +75,14 @@ class Keyboard : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
-        secret = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
-            variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD ||
-            info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+        val kind = info.inputType and InputType.TYPE_MASK_CLASS
+        secret = (kind == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
+            (kind == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        address = kind == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_URI ||
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
         keys.page = "abc"
         keys.shift = false
         undo = null
@@ -134,7 +138,7 @@ class Keyboard : InputMethodService() {
         val ic = currentInputConnection ?: return
         val typed = current()
         val low = typed.lowercase()
-        val list = if (secret || vietnamese || !on("autocorrect") || typed.length < 3) emptyList() else dictionary()
+        val list = if (secret || address || vietnamese || !on("autocorrect") || typed.length < 3) emptyList() else dictionary()
         val fix = if (low in list) null else list.find { close(low, it) }
         if (fix != null) {
             val out = if (typed[0].isUpperCase()) fix.replaceFirstChar { it.uppercase() } else fix
@@ -189,6 +193,8 @@ class Keyboard : InputMethodService() {
                 val word = current()
                 if (vietnamese && !secret && typed[0].isLetter()) {
                     ic.beginBatchEdit()
+                    // drop a browser's highlighted autocomplete before rewriting the word
+                    if (!ic.getSelectedText(0).isNullOrEmpty()) ic.commitText("", 1)
                     ic.deleteSurroundingText(word.length, 0)
                     ic.commitText(Telex.type(word, typed[0]), 1)
                     ic.endBatchEdit()

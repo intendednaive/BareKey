@@ -1,6 +1,8 @@
 package com.example.barekeys
 
 import android.animation.ValueAnimator
+import android.app.WallpaperManager
+import android.graphics.Color
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -22,6 +24,16 @@ fun themeFor(context: Context, index: Int): Theme {
     val light = Theme(0xFFFFFFFF.toInt(), 0xFF202124.toInt(), 0xFF00796B.toInt())
     val plum = Theme(0xFF2B1B3D.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF7A59.toInt())
     val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    if (index == 4) {
+        val colors = WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+            ?: return if (night) dark else light
+        val hsv = FloatArray(3)
+        Color.colorToHSV(colors.primaryColor.toArgb(), hsv)
+        val (h, sat) = hsv
+        fun color(s: Float, v: Float) = Color.HSVToColor(floatArrayOf(h, s, v))
+        return if (night) Theme(color(sat * 0.5f, 0.14f), Color.WHITE, color(minOf(sat, 0.6f), 0.95f))
+            else Theme(color(sat * 0.12f, 0.96f), 0xFF202124.toInt(), color(minOf(sat, 0.9f), 0.5f))
+    }
     return listOf(if (night) dark else light, dark, light, plum)[index]
 }
 

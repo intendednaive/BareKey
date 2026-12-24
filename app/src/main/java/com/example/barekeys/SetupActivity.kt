@@ -66,7 +66,7 @@ class SetupActivity : Activity() {
         toggle("📳  Vibrate on keypress", "vibrate")
         slider("⏲️  Vibration length (ms)", "vibration", 1, 60, 20)
         header("🎨  Theme")
-        val names = listOf("Auto (follows phone)", "Dark", "Light", "Plum")
+        val names = listOf("Auto (follows phone)", "Dark", "Light", "Plum", "Wallpaper colors")
         button(names[prefs.getInt("theme", 0)]) {
             val next = (prefs.getInt("theme", 0) + 1) % names.size
             prefs.edit().putInt("theme", next).apply()
