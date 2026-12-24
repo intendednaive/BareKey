@@ -144,7 +144,8 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
     }
 
     override fun onDraw(c: Canvas) {
-        c.drawColor(theme.back)
+        paint.color = theme.back
+        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         val layer = c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * anim).toInt())
         c.translate(0f, (1 - anim) * 24 * dp)
         for ((k, r) in keys) {
@@ -169,10 +170,6 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
             val label = if (k.length > 1) k.removeSuffix("#") else k
             paint.textSize = (if (k == "?123" || k == "abc") 16 else 24) * dp
             c.drawText(if (shift && label.length == 1) label.uppercase() else label, r.centerX(), r.centerY() + 8 * dp, paint)
-            if (holdSymbols && page == "abc" && k.length == 1) hints[k[0]]?.let {
-                paint.textSize = 10 * dp; paint.color = theme.accent
-                c.drawText(it.toString(), r.right - 8 * dp, r.top + 14 * dp, paint)
-            }
         }
         c.restoreToCount(layer)
         bubble?.let { (k, r) ->
