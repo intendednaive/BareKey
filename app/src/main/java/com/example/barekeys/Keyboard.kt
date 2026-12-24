@@ -25,6 +25,7 @@ class Keyboard : InputMethodService() {
         "think also back after use two how our work first well way even new want because any these give day most us is are " +
         "was am hello thanks please today tomorrow yes okay love need going really here very").split(" ")
     private val commonVi = "không là và của có cho được người trong một những các với này đã để khi đến như nhưng rất tôi bạn anh chị em mình ơi nhé cảm ơn xin chào vâng dạ".split(" ")
+    private val settings by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     private fun on(key: String, default: Boolean = true) = settings.getBoolean(key, default)
     private val vietnamese get() = on("vietnamese") && settings.getBoolean("viMode", false)
     private lateinit var keys: KeysView
