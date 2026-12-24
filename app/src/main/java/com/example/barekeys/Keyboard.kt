@@ -2,10 +2,7 @@ package com.example.barekeys
 
 import android.content.ClipboardManager
 import android.content.Intent
-import android.content.res.Configuration
-import android.media.AudioManager
-import android.os.VibrationEffect
-import android.os.Vibrator
+import android.content.SharedPreferences
 import android.view.KeyEvent
 import android.inputmethodservice.InputMethodService
 import android.text.InputType
@@ -16,9 +13,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 class Keyboard : InputMethodService() {
-    private val dark = Theme(0xFF15171C.toInt(), 0xFFF5F5F5.toInt(), 0xFF00C2A8.toInt())
-    private val light = Theme(0xFFFFFFFF.toInt(), 0xFF202124.toInt(), 0xFF00796B.toInt())
-    private val plum = Theme(0xFF2B1B3D.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF7A59.toInt())
     private val common = ("the be to of and a in that have i it for not on with he as you do at this but his by from they we say " +
         "her she or an will my one all would there their what so up out if about who get which go me when make can like time " +
         "no just him know take people into year your good some could them see other than then now look only come its over " +
@@ -47,24 +41,36 @@ class Keyboard : InputMethodService() {
         repeat(3) { slots.add(slot(2f) { pick(it.text.toString()) }) }
         slot(0.6f) { paste() }.text = "📋"
         paint()
-        return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true; addView(bar); addView(keys) }
+        return LinearLayout(this).apply { clipChildren = false; orientation = LinearLayout.VERTICAL; fitsSystemWindows = true; addView(bar); addView(keys) }
     }
 
     private fun paint() {
-        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val t = listOf(if (night) dark else light, dark, light, plum)[settings.getInt("theme", 0)]
-        keys.theme = t
-        keys.invalidate()
+        val t = themeFor(this, settings.getInt("theme", 0))
         bar.setBackgroundColor(t.back)
         for (i in 0 until bar.childCount) (bar.getChildAt(i) as TextView).setTextColor(t.text)
     }
 
-    private fun feedback() {
-        if (on("sound", false)) getSystemService(AudioManager::class.java)
-            .playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, settings.getInt("volume", 50) / 100f)
-        if (on("vibrate")) getSystemService(Vibrator::class.java)
-            .vibrate(VibrationEffect.createOneShot(maxOf(1, settings.getInt("vibration", 20)).toLong(), VibrationEffect.DEFAULT_AMPLITUDE))
+    private fun apply() {
+        keys.configure(settings)
+        paint()
+        suggest()
     }
+
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != "viMode" && ::keys.isInitialized) apply()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        settings.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    override fun onDestroy() {
+        settings.unregisterOnSharedPreferenceChangeListener(listener)
+        super.onDestroy()
+    }
+
+    private fun feedback() = keyFeedback(this, settings)
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
@@ -76,16 +82,9 @@ class Keyboard : InputMethodService() {
         keys.page = "abc"
         keys.shift = false
         undo = null
-        keys.numberRow = on("numbers")
-        keys.emojiKey = on("emojiKey")
-        keys.holdSymbols = on("holdSymbols")
-        keys.holdMs = settings.getInt("holdMs", 300)
-        keys.heightDp = settings.getInt("height", 260)
-        keys.language = if (vietnamese) "Tiếng Việt" else "English"
-        keys.refresh()
-        paint()
+        keys.secret = secret
+        apply()
         autoCap()
-        suggest()
     }
 
     private fun autoCap() {

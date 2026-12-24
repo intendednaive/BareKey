@@ -1,6 +1,12 @@
 package com.example.barekeys
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.media.AudioManager
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -11,10 +17,38 @@ import android.view.View
 
 class Theme(val back: Int, val text: Int, val accent: Int)
 
+fun themeFor(context: Context, index: Int): Theme {
+    val dark = Theme(0xFF15171C.toInt(), 0xFFF5F5F5.toInt(), 0xFF00C2A8.toInt())
+    val light = Theme(0xFFFFFFFF.toInt(), 0xFF202124.toInt(), 0xFF00796B.toInt())
+    val plum = Theme(0xFF2B1B3D.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF7A59.toInt())
+    val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    return listOf(if (night) dark else light, dark, light, plum)[index]
+}
+
+fun KeysView.configure(p: SharedPreferences) {
+    numberRow = p.getBoolean("numbers", true)
+    emojiKey = p.getBoolean("emojiKey", true)
+    holdSymbols = p.getBoolean("holdSymbols", true)
+    holdMs = p.getInt("holdMs", 300)
+    heightDp = p.getInt("height", 260)
+    showPopup = p.getBoolean("popup", true)
+    canSwitch = p.getBoolean("vietnamese", true)
+    language = if (canSwitch && p.getBoolean("viMode", false)) "Tiếng Việt" else "English"
+    theme = themeFor(context, p.getInt("theme", 0))
+    refresh()
+}
+
+fun keyFeedback(context: Context, p: SharedPreferences) {
+    if (p.getBoolean("sound", false)) context.getSystemService(AudioManager::class.java)
+        .playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, p.getInt("volume", 50) / 100f)
+    if (p.getBoolean("vibrate", true)) context.getSystemService(Vibrator::class.java)
+        .vibrate(VibrationEffect.createOneShot(maxOf(1, p.getInt("vibration", 20)).toLong(), VibrationEffect.DEFAULT_AMPLITUDE))
+}
+
 class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -> Unit) : View(context) {
     var theme = Theme(0, -1, -1)
     var page = "abc"
-        set(v) { field = v; refresh() }
+        set(v) { if (field != v) { field = v; refresh(); animatePage() } }
     var shift = false
         set(v) { field = v; invalidate() }
     var numberRow = true
@@ -23,6 +57,18 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
     var holdMs = 300
     var heightDp = 260
     var language = "English"
+    var canSwitch = true
+    var showPopup = true
+    var secret = false
+    private var bubble: Pair<String, RectF>? = null
+    private val hideBubble = Runnable { bubble = null; invalidate() }
+    private var anim = 1f
+    private var slide = 0f
+    private var dx = 0f
+    private var downX = 0f
+    private var pointer = 0
+    private var swiping = false
+    private var armed = false
 
     private val emoji = listOf(
         "😀" to "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 😉 😊 😇 🥰 😍 😘 😋 😜 🤪 🤗 🤔 😐 😏 😴 😷 🥳 😎 😢 😭 😡 😱 🥺 🙄",
@@ -45,10 +91,29 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
     private val repeat = object : Runnable {
         override fun run() { onKey("⌫"); handler.postDelayed(this, 60) }
     }
+    private val arm = Runnable { armed = true; invalidate() }
+
+    private fun animate(from: Float, to: Float, update: (Float) -> Unit) {
+        ValueAnimator.ofFloat(from, to).apply {
+            duration = 180
+            addUpdateListener { update(it.animatedValue as Float); invalidate() }
+            start()
+        }
+    }
+    private fun animatePage() = animate(0f, 1f) { anim = it }
+    private fun switchLanguage(direction: Float) {
+        onKey("lang")
+        animate(-direction * width * 0.2f, 0f) { slide = it }
+    }
+
     private val hold = Runnable {
         val k = pressed
-        if (k == "space") { cursor = true; done = true; feedback(); invalidate() }
-        else if (k != null && k.length == 1 && holdSymbols && page == "abc") hints[k[0]]?.let { done = true; feedback(); onKey(it.toString()) }
+        if (k == "space") { cursor = true; done = true; armed = false; feedback(); invalidate() }
+        else if (k != null && k.length == 1 && holdSymbols && page == "abc") hints[k[0]]?.let {
+            done = true; feedback()
+            bubble = bubble?.let { b -> it.toString() to b.second }
+            invalidate(); onKey(it.toString())
+        }
     }
 
     fun refresh() { layoutKeys(); requestLayout(); invalidate() }
@@ -80,12 +145,24 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
 
     override fun onDraw(c: Canvas) {
         c.drawColor(theme.back)
+        val layer = c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * anim).toInt())
+        c.translate(0f, (1 - anim) * 24 * dp)
         for ((k, r) in keys) {
             if (k == pressed) { paint.color = theme.accent and 0x55FFFFFF; c.drawRoundRect(r, 12 * dp, 12 * dp, paint) }
             paint.color = if (k in listOf("⇧", "⌫", "⏎", "?123", "abc", "☺", "space")) theme.accent else theme.text
             if (k == "space") {
                 paint.textSize = 13 * dp
-                c.drawText(if (cursor) "◀  cursor  ▶" else language, r.centerX(), r.centerY(), paint)
+                val shift = if (swiping) dx else slide
+                c.save()
+                c.clipRect(r.left + 14 * dp, r.top, r.right - 14 * dp, r.bottom)
+                c.drawText(language, r.centerX() + shift, r.centerY(), paint)
+                if (swiping) c.drawText(if (language == "English") "Tiếng Việt" else "English",
+                    r.centerX() + shift - Math.signum(shift) * r.width(), r.centerY(), paint)
+                c.restore()
+                if ((armed || swiping) && canSwitch) {
+                    c.drawText("‹", r.left + 8 * dp, r.centerY(), paint)
+                    c.drawText("›", r.right - 8 * dp, r.centerY(), paint)
+                }
                 c.drawRoundRect(r.left + 16 * dp, r.centerY() + 8 * dp, r.right - 16 * dp, r.centerY() + 11 * dp, 4f, 4f, paint)
                 continue
             }
@@ -97,6 +174,16 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
                 c.drawText(it.toString(), r.right - 8 * dp, r.top + 14 * dp, paint)
             }
         }
+        c.restoreToCount(layer)
+        bubble?.let { (k, r) ->
+            val box = RectF(r.centerX() - 26 * dp, r.top - 46 * dp, r.centerX() + 26 * dp, r.top + 8 * dp)
+            box.offset(maxOf(0f, -box.left) - maxOf(0f, box.right - width), 0f)
+            paint.color = theme.accent
+            c.drawRoundRect(box, 14 * dp, 14 * dp, paint)
+            paint.color = theme.back
+            paint.textSize = 32 * dp
+            c.drawText(if (shift) k.uppercase() else k, box.centerX(), box.centerY() + 11 * dp, paint)
+        }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -106,31 +193,49 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
                 val i = e.actionIndex
                 pressed = keys.find { it.second.contains(e.getX(i), e.getY(i)) }?.first
                 done = false; downAt = e.eventTime; lastX = e.getX(i)
+                downX = lastX; dx = 0f; pointer = e.getPointerId(i)
                 feedback()
+                handler.removeCallbacks(hideBubble)
+                bubble = keys.find { it.first == pressed }
+                    ?.takeIf { showPopup && !secret && page != "emoji" && it.first.length == 1 && it.first !in "⇧⌫☺⏎" }
                 if (pressed == "⌫") { done = true; onKey("⌫"); handler.postDelayed(repeat, 400) }
                 else handler.postDelayed(hold, if (pressed == "space") 500L else holdMs.toLong())
+                if (pressed == "space") handler.postDelayed(arm, 300)
                 invalidate()
             }
-            MotionEvent.ACTION_MOVE -> if (cursor) {
-                val step = 14 * dp
-                while (e.x - lastX > step) { onKey("→"); lastX += step }
-                while (lastX - e.x > step) { onKey("←"); lastX -= step }
+            MotionEvent.ACTION_MOVE -> {
+                val i = e.findPointerIndex(pointer)
+                if (i < 0) return true
+                val x = e.getX(i)
+                if (cursor) {
+                    val step = 14 * dp
+                    while (x - lastX > step) { onKey("→"); lastX += step }
+                    while (lastX - x > step) { onKey("←"); lastX -= step }
+                } else if (pressed == "space" && canSwitch) {
+                    dx = x - downX
+                    if (!swiping && Math.abs(dx) > 24 * dp) { swiping = true; done = true; handler.removeCallbacks(hold) }
+                    if (swiping) invalidate()
+                }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> finish(e.eventTime - downAt)
-            MotionEvent.ACTION_CANCEL -> { done = true; finish() }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP ->
+                if (e.getPointerId(e.actionIndex) == pointer) finish(e.eventTime - downAt)
+            MotionEvent.ACTION_CANCEL -> { done = true; swiping = false; finish() }
         }
         return true
     }
 
     private fun finish(held: Long = 0) {
-        handler.removeCallbacks(repeat); handler.removeCallbacks(hold)
+        handler.removeCallbacks(repeat); handler.removeCallbacks(hold); handler.removeCallbacks(arm)
+        if (swiping && Math.abs(dx) > 40 * dp) switchLanguage(Math.signum(dx))
+        swiping = false; armed = false
+        handler.postDelayed(hideBubble, 80)
         val k = pressed
         pressed = null
         cursor = false
         if (k != null && !done) when {
-            k == "space" && held >= 300 -> onKey("lang")
+            k == "space" && held >= 300 && canSwitch -> switchLanguage(1f)
             k == "☺" -> page = "emoji"
-            k.length > 1 && k.endsWith("#") -> { category = emoji.indexOfFirst { it.first + "#" == k }; refresh() }
+            k.length > 1 && k.endsWith("#") -> { category = emoji.indexOfFirst { it.first + "#" == k }; refresh(); animatePage() }
             else -> onKey(k)
         }
         invalidate()

@@ -2,12 +2,18 @@ package com.example.barekeys
 
 import android.app.Activity
 import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Build
+import android.view.View
+import android.view.WindowInsets
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 
 class SetupActivity : Activity() {
+    private var listener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
@@ -48,6 +54,7 @@ class SetupActivity : Activity() {
         toggle("⏺️  Double space inserts a period", "period")
         toggle("␣  Auto space after punctuation", "autospace", false)
         header("⌨️  Keys and layout")
+        toggle("🔤  Key pop-up", "popup")
         toggle("🔢  Number row", "numbers")
         toggle("😀  Emoji key", "emojiKey")
         toggle("🔣  Long-press for symbols", "holdSymbols")
@@ -66,6 +73,29 @@ class SetupActivity : Activity() {
             it.text = names[next]
         }
         for (n in listOf("words", "words_vi")) deleteSharedPreferences(n)
-        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(box) })
+        lateinit var preview: KeysView
+        preview = KeysView(this, { k ->
+            when (k) {
+                "?123" -> preview.page = "sym"
+                "abc" -> preview.page = "abc"
+                "lang" -> prefs.edit().putBoolean("viMode", !prefs.getBoolean("viMode", false)).apply()
+            }
+        }, { keyFeedback(this, prefs) })
+        preview.configure(prefs)
+        listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> preview.configure(prefs) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            clipChildren = false
+            addView(ScrollView(context).apply { addView(box) }, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(preview)
+        }
+        setContentView(root)
+        // hide the preview while the real keyboard is open
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            if (Build.VERSION.SDK_INT >= 30) preview.visibility =
+                if (root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) View.GONE else View.VISIBLE
+        }
     }
 }
