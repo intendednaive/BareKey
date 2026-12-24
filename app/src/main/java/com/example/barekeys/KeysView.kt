@@ -20,6 +20,13 @@ class KeysView(context: Context, val onKey: (String) -> Unit) : View(context) {
     var shift = false
         set(v) { field = v; invalidate() }
 
+    var numberRow = true
+    var vibrate = true
+    var heightDp = 260
+    var language = "EN"
+
+    fun refresh() { layoutKeys(); requestLayout(); invalidate() }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val keys = mutableListOf<Pair<String, RectF>>()
     private var pressed: String? = null
@@ -30,24 +37,24 @@ class KeysView(context: Context, val onKey: (String) -> Unit) : View(context) {
     private val dp = resources.displayMetrics.density
 
     override fun onMeasure(w: Int, h: Int) =
-        setMeasuredDimension(MeasureSpec.getSize(w), (260 * dp).toInt())
+        setMeasuredDimension(MeasureSpec.getSize(w), (heightDp * dp).toInt())
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) = layoutKeys()
 
     private fun layoutKeys() {
         keys.clear()
         val rows = if (symbols) listOf("1234567890", "@#$%&-+()/", "*\"':;!?_=", "~^|\\<>[]⌫")
-            else listOf("1234567890", "qwertyuiop", "asdfghjkl", "⇧zxcvbnm⌫")
-        val h = height / 5f
+            else listOfNotNull(if (numberRow) "1234567890" else null, "qwertyuiop", "asdfghjkl", "⇧zxcvbnm⌫")
+        val h = height / (rows.size + 1f)
         rows.forEachIndexed { r, row ->
             val w = width / maxOf(10f, row.length.toFloat())
             var x = (width - w * row.length) / 2
             for (c in row) { keys.add(c.toString() to RectF(x, r * h, x + w, (r + 1) * h)); x += w }
         }
         var x = 0f
-        for ((name, units) in listOf((if (symbols) "abc" else "?123") to 1.5f, "," to 1f, "space" to 5f, "." to 1f, "⏎" to 1.5f)) {
+        for ((name, units) in listOf((if (symbols) "abc" else "?123") to 1.5f, "," to 1f, "space" to 4f, language to 1f, "." to 1f, "⏎" to 1.5f)) {
             val w = width * units / 10
-            keys.add(name to RectF(x, 4 * h, x + w, 5 * h)); x += w
+            keys.add(name to RectF(x, rows.size * h, x + w, (rows.size + 1) * h)); x += w
         }
     }
 
@@ -73,7 +80,7 @@ class KeysView(context: Context, val onKey: (String) -> Unit) : View(context) {
                 release()
                 val i = e.actionIndex
                 pressed = keys.find { it.second.contains(e.getX(i), e.getY(i)) }?.first
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 pressed?.let(onKey)
                 if (pressed == "⌫") handler.postDelayed(repeat, 400)
                 invalidate()

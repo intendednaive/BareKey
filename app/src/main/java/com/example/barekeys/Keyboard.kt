@@ -19,7 +19,10 @@ class Keyboard : InputMethodService() {
         "no just him know take people into year your good some could them see other than then now look only come its over " +
         "think also back after use two how our work first well way even new want because any these give day most us is are " +
         "was am hello thanks please today tomorrow yes okay love need going really here very").split(" ")
-    private val words by lazy { getSharedPreferences("words", MODE_PRIVATE) }
+    private val commonVi = "không là và của có cho được người trong một những các với này đã để khi đến như nhưng rất tôi bạn anh chị em mình ơi nhé cảm ơn xin chào vâng dạ".split(" ")
+    private fun on(key: String) = settings.getBoolean(key, true)
+    private val vietnamese get() = on("vietnamese") && settings.getBoolean("viMode", false)
+    private val words get() = getSharedPreferences(if (vietnamese) "words_vi" else "words", MODE_PRIVATE)
     private val settings by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     private lateinit var keys: KeysView
     private lateinit var bar: LinearLayout
@@ -60,20 +63,33 @@ class Keyboard : InputMethodService() {
         keys.symbols = false
         keys.shift = false
         undo = null
+        keys.numberRow = on("numbers")
+        keys.vibrate = on("vibrate")
+        keys.heightDp = settings.getInt("height", 260)
+        keys.language = if (vietnamese) "VI" else "EN"
+        keys.refresh()
+        paint()
+        autoCap()
         suggest()
+    }
+
+    private fun autoCap() {
+        val type = currentInputEditorInfo?.inputType ?: return
+        keys.shift = on("autocap") && !secret && (currentInputConnection?.getCursorCapsMode(type) ?: 0) != 0
     }
 
     private fun current() = currentInputConnection?.getTextBeforeCursor(40, 0)?.toString()
         ?.takeLastWhile { it.isLetter() || it == '\'' } ?: ""
 
-    private fun dictionary() = (words.all.keys + common).distinct()
+    private fun dictionary() = (words.all.keys + if (vietnamese) commonVi else common).distinct()
         .sortedByDescending { words.getInt(it, 0) }
 
     private fun suggest() {
         val w = current().lowercase()
-        val found = if (secret || w.isEmpty()) emptyList()
+        val off = secret || !on("suggestions")
+        val found = if (off || w.isEmpty()) emptyList()
             else dictionary().filter { it.startsWith(w) && it != w }.take(2)
-        val shown = if (secret || w.isEmpty()) emptyList() else listOf(current()) + found
+        val shown = if (off || w.isEmpty()) emptyList() else listOf(current()) + found
         slots.forEachIndexed { i, v -> v.text = shown.getOrElse(i) { "" } }
     }
 
@@ -110,7 +126,7 @@ class Keyboard : InputMethodService() {
         val ic = currentInputConnection ?: return
         val typed = current()
         val low = typed.lowercase()
-        val list = if (secret || typed.length < 3) emptyList() else dictionary()
+        val list = if (secret || vietnamese || !on("autocorrect") || typed.length < 3) emptyList() else dictionary()
         val fix = if (low in list) null else list.find { close(low, it) }
         if (fix != null) {
             val out = if (typed[0].isUpperCase()) fix.replaceFirstChar { it.uppercase() } else fix
@@ -138,11 +154,34 @@ class Keyboard : InputMethodService() {
                 } else sendDownUpKeyEvents(android.view.KeyEvent.KEYCODE_DEL)
                 undo = null
             }
-            "space" -> finishWord(" ")
+            "EN", "VI" -> {
+                if (on("vietnamese")) {
+                    settings.edit().putBoolean("viMode", !vietnamese).apply()
+                    keys.language = if (vietnamese) "VI" else "EN"
+                    keys.refresh()
+                }
+                undo = null
+            }
+            "space" -> {
+                val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
+                if (on("period") && before.length == 2 && before[0].isLetterOrDigit() && before[1] == ' ') {
+                    ic.deleteSurroundingText(1, 0)
+                    ic.commitText(". ", 1)
+                    undo = null
+                } else finishWord(" ")
+                autoCap()
+            }
             ".", "," -> finishWord(k)
             "⏎" -> { undo = null; if (!sendDefaultEditorAction(true)) ic.commitText("\n", 1) }
             else -> {
-                ic.commitText(if (keys.shift) k.uppercase() else k, 1)
+                val typed = if (keys.shift) k.uppercase() else k
+                val word = current()
+                if (vietnamese && !secret && typed[0].isLetter()) {
+                    ic.beginBatchEdit()
+                    ic.deleteSurroundingText(word.length, 0)
+                    ic.commitText(Telex.type(word, typed[0]), 1)
+                    ic.endBatchEdit()
+                } else ic.commitText(typed, 1)
                 keys.shift = false
                 undo = null
             }
