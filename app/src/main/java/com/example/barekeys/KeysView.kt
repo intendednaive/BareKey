@@ -11,6 +11,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -179,6 +180,7 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
                 c.drawRoundRect(r.left + 16 * dp, r.centerY() + 8 * dp, r.right - 16 * dp, r.centerY() + 11 * dp, 4f, 4f, paint)
                 continue
             }
+            if (k == "⇧" || k == "⌫" || k == "⏎") { drawSymbol(c, k, r.centerX(), r.centerY()); continue }
             val label = if (k.length > 1) k.removeSuffix("#") else k
             paint.textSize = (if (k == "?123" || k == "abc") 16 else 24) * dp
             c.drawText(if (shift && label.length == 1) label.uppercase() else label, r.centerX(), r.centerY() + 8 * dp, paint)
@@ -193,6 +195,26 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
             paint.textSize = 32 * dp
             c.drawText(if (shift) k.uppercase() else k, box.centerX(), box.centerY() + 11 * dp, paint)
         }
+    }
+
+    private fun drawSymbol(c: Canvas, key: String, x: Float, y: Float) {
+        val path = Path()
+        fun move(a: Float, b: Float) = path.moveTo(x + a * dp, y + b * dp)
+        fun line(a: Float, b: Float) = path.lineTo(x + a * dp, y + b * dp)
+        when (key) {
+            "⇧" -> { move(0f, -13f); line(13f, 1f); line(6f, 1f); line(6f, 11f); line(-6f, 11f); line(-6f, 1f); line(-13f, 1f); path.close() }
+            "⌫" -> {
+                move(-15f, 0f); line(-6f, -11f); line(15f, -11f); line(15f, 11f); line(-6f, 11f); path.close()
+                move(-1f, -5f); line(9f, 5f); move(9f, -5f); line(-1f, 5f)
+            }
+            else -> { move(13f, -11f); line(13f, 3f); line(-13f, 3f); move(-6f, -4f); line(-13f, 3f); line(-6f, 10f) }
+        }
+        paint.style = if (key == "⇧" && shift) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
+        paint.strokeWidth = 3f * dp
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.strokeCap = Paint.Cap.ROUND
+        c.drawPath(path, paint)
+        paint.style = Paint.Style.FILL
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

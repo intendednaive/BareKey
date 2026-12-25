@@ -18,10 +18,20 @@ class SetupActivity : Activity() {
         super.onCreate(b)
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 48, 48, 48) }
-        fun header(text: String) = box.addView(TextView(this).apply { this.text = text; textSize = 18f; setPadding(0, 40, 0, 8) })
+        var section = box
+        fun header(text: String) {
+            val child = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(64, 0, 0, 24) }
+            child.visibility = if (text.endsWith("Setup")) View.VISIBLE else View.GONE
+            box.addView(TextView(this).apply {
+                this.text = text; textSize = 19f; setPadding(0, 40, 0, 40)
+                setOnClickListener { child.visibility = if (child.visibility == View.GONE) View.VISIBLE else View.GONE }
+            })
+            box.addView(child)
+            section = child
+        }
         fun button(text: String, action: (Button) -> Unit) =
-            box.addView(Button(this).apply { this.text = text; setOnClickListener { action(this) } })
-        fun toggle(text: String, key: String, default: Boolean = true) = box.addView(Switch(this).apply {
+            section.addView(Button(this).apply { this.text = text; setOnClickListener { action(this) } })
+        fun toggle(text: String, key: String, default: Boolean = true) = section.addView(Switch(this).apply {
             this.text = text; isChecked = prefs.getBoolean(key, default); setPadding(0, 16, 0, 16)
             setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(key, on).apply() }
         })
@@ -29,8 +39,8 @@ class SetupActivity : Activity() {
             val label = TextView(this)
             val value = prefs.getInt(key, default)
             label.text = "$text: $value"
-            box.addView(label)
-            box.addView(SeekBar(this).apply {
+            section.addView(label)
+            section.addView(SeekBar(this).apply {
                 this.min = min; this.max = max; progress = value
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { prefs.edit().putInt(key, p).apply(); label.text = "$text: $p" }
@@ -42,29 +52,29 @@ class SetupActivity : Activity() {
         header("⚙️  Setup")
         button("1. Enable BareKeys") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         button("2. Choose BareKeys") { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
-        box.addView(EditText(this).apply { hint = "3. Try typing here" })
+        section.addView(EditText(this).apply { hint = "3. Try typing here" })
         header("🌐  Languages")
         toggle("Vietnamese (Telex)", "vietnamese")
         header("✍️  Typing and autocorrect")
-        toggle("💬  Predictions", "suggestions")
-        toggle("✔️  Autocorrect (English)", "autocorrect")
-        toggle("↩️  Backspace undoes autocorrect", "undo")
-        toggle("⚡  Space inserts prediction", "quick", false)
-        toggle("🔠  Auto-capitalization", "autocap")
-        toggle("⏺️  Double space inserts a period", "period")
-        toggle("␣  Auto space after punctuation", "autospace", false)
+        toggle("Predictions", "suggestions")
+        toggle("Autocorrect (English)", "autocorrect")
+        toggle("Backspace undoes autocorrect", "undo")
+        toggle("Space inserts prediction", "quick", false)
+        toggle("Auto-capitalization", "autocap")
+        toggle("Double space inserts a period", "period")
+        toggle("Auto space after punctuation", "autospace", false)
         header("⌨️  Keys and layout")
-        toggle("🔤  Key pop-up", "popup")
-        toggle("🔢  Number row", "numbers")
-        toggle("😀  Emoji key", "emojiKey")
-        toggle("🔣  Long-press for symbols", "holdSymbols")
-        slider("⏱️  Long-press delay (ms)", "holdMs", 150, 600, 300)
-        slider("↕️  Keyboard height", "height", 200, 320, 260)
+        toggle("Key pop-up", "popup")
+        toggle("Number row", "numbers")
+        toggle("Emoji key", "emojiKey")
+        toggle("Long-press for symbols", "holdSymbols")
+        slider("Long-press delay (ms)", "holdMs", 150, 600, 300)
+        slider("Keyboard height", "height", 200, 320, 260)
         header("🔊  Sound and vibration")
-        toggle("🔊  Sound on keypress", "sound", false)
-        slider("🔉  Sound volume", "volume", 0, 100, 50)
-        toggle("📳  Vibrate on keypress", "vibrate")
-        slider("⏲️  Vibration length (ms)", "vibration", 1, 60, 20)
+        toggle("Sound on keypress", "sound", false)
+        slider("Sound volume", "volume", 0, 100, 50)
+        toggle("Vibrate on keypress", "vibrate")
+        slider("Vibration length (ms)", "vibration", 1, 60, 20)
         header("🎨  Theme")
         val names = listOf("Auto (follows phone)", "Dark", "Light", "Plum", "Wallpaper colors")
         button(names[prefs.getInt("theme", 0)]) {

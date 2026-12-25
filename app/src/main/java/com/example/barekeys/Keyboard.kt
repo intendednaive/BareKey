@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.view.KeyEvent
 import android.inputmethodservice.InputMethodService
 import android.text.InputType
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -39,7 +40,12 @@ class Keyboard : InputMethodService() {
             bar.addView(this, LinearLayout.LayoutParams(0, (44 * resources.displayMetrics.density).toInt(), weight))
         }
         slot(0.6f) { startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.text = "⚙️"
-        repeat(3) { slots.add(slot(2f) { pick(it.text.toString()) }) }
+        repeat(3) { slots.add(slot(2f) {
+            val clip = it.tag as? String
+            if (clip != null) { used = clip; currentInputConnection?.commitText(clip, 1); suggest() }
+            else pick(it.text.toString())
+        }) }
+        slots.forEach { it.ellipsize = TextUtils.TruncateAt.END }
         slot(0.6f) { paste() }.text = "📋"
         paint()
         return LinearLayout(this).apply { clipChildren = false; orientation = LinearLayout.VERTICAL; fitsSystemWindows = true; addView(bar); addView(keys) }
@@ -63,11 +69,13 @@ class Keyboard : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipListener)
         settings.registerOnSharedPreferenceChangeListener(listener)
     }
 
     override fun onDestroy() {
         settings.unregisterOnSharedPreferenceChangeListener(listener)
+        getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipListener)
         super.onDestroy()
     }
 
@@ -101,13 +109,30 @@ class Keyboard : InputMethodService() {
 
     private fun dictionary() = if (vietnamese) commonVi else common
 
+    private var used: String? = null
+    private fun copied(): String? {
+        val clip = getSystemService(ClipboardManager::class.java).primaryClip ?: return null
+        if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return null
+        return clip.getItemAt(0)?.text?.toString()?.takeIf { it.isNotBlank() }
+    }
+
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        used = null
+        if (::keys.isInitialized) suggest()
+    }
+
     private fun suggest() {
         val w = current().lowercase()
         val off = secret || !on("suggestions")
         val found = if (off || w.isEmpty()) emptyList()
             else dictionary().filter { it.startsWith(w) && it != w }.take(2)
         val shown = if (off || w.isEmpty()) emptyList() else listOf(current()) + found
-        slots.forEachIndexed { i, v -> v.text = shown.getOrElse(i) { "" } }
+        val clip = if (secret || w.isNotEmpty()) null else copied()?.takeIf { it != used }
+        slots.forEachIndexed { i, v ->
+            v.tag = if (i == 1) clip else null
+            v.visibility = if (clip != null && i != 1) View.GONE else View.VISIBLE
+            v.text = if (clip != null && i == 1) "📋 " + clip.replace('\n', ' ').take(60) else shown.getOrElse(i) { "" }
+        }
     }
 
     private fun pick(w: String) {
