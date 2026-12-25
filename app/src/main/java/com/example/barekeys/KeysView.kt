@@ -45,6 +45,7 @@ fun KeysView.configure(p: SharedPreferences) {
     holdMs = p.getInt("holdMs", 300)
     heightDp = p.getInt("height", 260)
     showPopup = p.getBoolean("popup", true)
+    borders = p.getBoolean("borders", false)
     canSwitch = p.getBoolean("vietnamese", true)
     language = if (canSwitch && p.getBoolean("viMode", false)) "Tiếng Việt" else "English"
     theme = themeFor(context, p.getInt("theme", 0))
@@ -62,8 +63,14 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
     var theme = Theme(0, -1, -1)
     var page = "abc"
         set(v) { if (field != v) { field = v; refresh(); animatePage() } }
-    var shift = false
+    var caps = false
         set(v) { field = v; invalidate() }
+    var shift = false
+        get() = field || caps
+        set(v) { field = v; invalidate() }
+    var borders = false
+    private var pop = 0f
+    private var popAnimator: ValueAnimator? = null
     var numberRow = true
     var emojiKey = true
     var holdSymbols = true
@@ -74,7 +81,16 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
     var showPopup = true
     var secret = false
     private var bubble: Pair<String, RectF>? = null
-    private val hideBubble = Runnable { bubble = null; invalidate() }
+    private val hideBubble = Runnable { popTo(0f, 110) }
+
+    private fun popTo(target: Float, time: Long) {
+        popAnimator?.cancel()
+        popAnimator = ValueAnimator.ofFloat(pop, target).apply {
+            duration = time
+            addUpdateListener { pop = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
     private var anim = 1f
     private var slide = 0f
     private var dx = 0f
@@ -162,6 +178,10 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
         val layer = c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * anim).toInt())
         c.translate(0f, (1 - anim) * 24 * dp)
         for ((k, r) in keys) {
+            if (borders) {
+                paint.color = (theme.text and 0x00FFFFFF) or 0x24000000
+                c.drawRoundRect(r.left + 3 * dp, r.top + 4 * dp, r.right - 3 * dp, r.bottom - 4 * dp, 8 * dp, 8 * dp, paint)
+            }
             if (k == pressed) { paint.color = theme.accent and 0x55FFFFFF; c.drawRoundRect(r, 12 * dp, 12 * dp, paint) }
             paint.color = if (k in listOf("⇧", "⌫", "⏎", "?123", "abc", "☺", "space")) theme.accent else theme.text
             if (k == "space") {
@@ -189,18 +209,24 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
         bubble?.let { (k, r) ->
             val box = RectF(r.centerX() - 26 * dp, r.top - 46 * dp, r.centerX() + 26 * dp, r.top + 8 * dp)
             box.offset(maxOf(0f, -box.left) - maxOf(0f, box.right - width), 0f)
+            c.save()
+            val grow = 0.7f + 0.3f * pop
+            c.scale(grow, grow, r.centerX(), r.top)
             paint.color = theme.accent
+            paint.alpha = (255 * pop).toInt()
             c.drawRoundRect(box, 14 * dp, 14 * dp, paint)
             paint.color = theme.back
+            paint.alpha = (255 * pop).toInt()
             paint.textSize = 32 * dp
             c.drawText(if (shift) k.uppercase() else k, box.centerX(), box.centerY() + 11 * dp, paint)
+            c.restore()
         }
     }
 
     private fun drawSymbol(c: Canvas, key: String, x: Float, y: Float) {
         val path = Path()
-        fun move(a: Float, b: Float) = path.moveTo(x + a * dp, y + b * dp)
-        fun line(a: Float, b: Float) = path.lineTo(x + a * dp, y + b * dp)
+        fun move(a: Float, b: Float) = path.moveTo(x + a * 0.9f * dp, y + b * 0.9f * dp)
+        fun line(a: Float, b: Float) = path.lineTo(x + a * 0.9f * dp, y + b * 0.9f * dp)
         when (key) {
             "⇧" -> { move(0f, -13f); line(13f, 1f); line(6f, 1f); line(6f, 11f); line(-6f, 11f); line(-6f, 1f); line(-13f, 1f); path.close() }
             "⌫" -> {
@@ -210,9 +236,10 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
             else -> { move(13f, -11f); line(13f, 3f); line(-13f, 3f); move(-6f, -4f); line(-13f, 3f); line(-6f, 10f) }
         }
         paint.style = if (key == "⇧" && shift) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
-        paint.strokeWidth = 3f * dp
+        paint.strokeWidth = 2.7f * dp
         paint.strokeJoin = Paint.Join.ROUND
         paint.strokeCap = Paint.Cap.ROUND
+        if (key == "⇧" && caps) { move(-9f, 16f); line(9f, 16f) }
         c.drawPath(path, paint)
         paint.style = Paint.Style.FILL
     }
@@ -232,6 +259,7 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
                 if (pressed == "⌫") { done = true; onKey("⌫"); handler.postDelayed(repeat, 400) }
                 else handler.postDelayed(hold, if (pressed == "space") 500L else holdMs.toLong())
                 if (pressed == "space") handler.postDelayed(arm, 300)
+                if (bubble != null) { pop = 0.3f; popTo(1f, 90) } else pop = 0f
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {

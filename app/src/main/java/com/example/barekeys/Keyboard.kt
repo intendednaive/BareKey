@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.view.KeyEvent
 import android.inputmethodservice.InputMethodService
+import android.os.SystemClock
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -27,6 +28,7 @@ class Keyboard : InputMethodService() {
     private lateinit var bar: LinearLayout
     private val slots = mutableListOf<TextView>()
     private var secret = false
+    private var lastShift = 0L
     private var address = false
     private var undo: Pair<String, String>? = null
 
@@ -92,6 +94,7 @@ class Keyboard : InputMethodService() {
             variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
         keys.page = "abc"
+        keys.caps = false
         keys.shift = false
         undo = null
         keys.secret = secret
@@ -179,7 +182,15 @@ class Keyboard : InputMethodService() {
     private fun press(k: String) {
         val ic = currentInputConnection ?: return
         when (k) {
-            "⇧" -> { keys.shift = !keys.shift; return }
+            "⇧" -> {
+                val now = SystemClock.uptimeMillis()
+                when {
+                    keys.caps -> { keys.caps = false; keys.shift = false; lastShift = 0L }
+                    now - lastShift < 350 -> { keys.caps = true; lastShift = 0L }
+                    else -> { keys.shift = !keys.shift; lastShift = now }
+                }
+                return
+            }
             "?123" -> { keys.page = "sym"; return }
             "abc" -> { keys.page = "abc"; return }
             "←", "→" -> { sendDownUpKeyEvents(if (k == "←") KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT); undo = null }

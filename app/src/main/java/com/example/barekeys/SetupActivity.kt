@@ -65,6 +65,7 @@ class SetupActivity : Activity() {
         toggle("Auto space after punctuation", "autospace", false)
         header("⌨️  Keys and layout")
         toggle("Key pop-up", "popup")
+        toggle("Key borders", "borders", false)
         toggle("Number row", "numbers")
         toggle("Emoji key", "emojiKey")
         toggle("Long-press for symbols", "holdSymbols")
