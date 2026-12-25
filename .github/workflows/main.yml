@@ -12,6 +12,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
       - run: gradle assembleDebug
-      - run: gh release create "build-${{ github.run_number }}" app/build/outputs/apk/debug/app-debug.apk --title "BareKeys build ${{ github.run_number }}"
+      - run: cp app/build/outputs/apk/debug/app-debug.apk BareKeys.apk
+      - run: gh release create "build-${{ github.run_number }}" BareKeys.apk --title "BareKeys build ${{ github.run_number }}"
         env:
           GH_TOKEN: ${{ github.token }}
