@@ -71,6 +71,14 @@ class SetupActivity : Activity() {
         toggle("Long-press for symbols", "holdSymbols")
         slider("Long-press delay (ms)", "holdMs", 150, 600, 300)
         slider("Keyboard height", "height", 200, 320, 260)
+        slider("Bottom space", "bottom", 0, 60, 0)
+        slider("Spacebar cursor hold (ms)", "cursorMs", 400, 900, 500)
+        val sides = listOf("One-handed: off", "One-handed: left", "One-handed: right")
+        button(sides[prefs.getInt("onehand", 0)]) {
+            val next = (prefs.getInt("onehand", 0) + 1) % 3
+            prefs.edit().putInt("onehand", next).apply()
+            it.text = sides[next]
+        }
         header("🔊  Sound and vibration")
         toggle("Sound on keypress", "sound", false)
         slider("Sound volume", "volume", 0, 100, 50)
@@ -100,7 +108,8 @@ class SetupActivity : Activity() {
             fitsSystemWindows = true
             clipChildren = false
             addView(ScrollView(context).apply { addView(box) }, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(preview)
+            addView(preview, LinearLayout.LayoutParams(-1, -2))
+            preview.configure(prefs)
         }
         setContentView(root)
         // hide the preview while the real keyboard is open

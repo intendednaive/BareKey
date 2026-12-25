@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class Keyboard : InputMethodService() {
@@ -24,6 +25,9 @@ class Keyboard : InputMethodService() {
     private val settings by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     private fun on(key: String, default: Boolean = true) = settings.getBoolean(key, default)
     private val vietnamese get() = on("vietnamese") && settings.getBoolean("viMode", false)
+    private lateinit var root: LinearLayout
+    private lateinit var panel: ScrollView
+    private lateinit var list: LinearLayout
     private lateinit var keys: KeysView
     private lateinit var bar: LinearLayout
     private val slots = mutableListOf<TextView>()
@@ -43,18 +47,33 @@ class Keyboard : InputMethodService() {
         }
         slot(0.6f) { startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.text = "⚙️"
         repeat(3) { slots.add(slot(2f) {
+            if (query != null) {
+                val emoji = it.text.toString()
+                if (emoji.isNotEmpty() && !emoji.startsWith("Type")) currentInputConnection?.commitText(emoji, 1)
+                query = null; suggest()
+                return@slot
+            }
             val clip = it.tag as? String
             if (clip != null) { used = clip; currentInputConnection?.commitText(clip, 1); suggest() }
             else pick(it.text.toString())
         }) }
         slots.forEach { it.ellipsize = TextUtils.TruncateAt.END }
         slot(0.6f) { paste() }.text = "📋"
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        panel = ScrollView(this).apply { addView(list); visibility = View.GONE }
+        root = LinearLayout(this).apply {
+            clipChildren = false; orientation = LinearLayout.VERTICAL; fitsSystemWindows = true
+            addView(bar)
+            addView(keys, LinearLayout.LayoutParams(-1, -2))
+            addView(panel, LinearLayout.LayoutParams(-1, (260 * resources.displayMetrics.density).toInt()))
+        }
         paint()
-        return LinearLayout(this).apply { clipChildren = false; orientation = LinearLayout.VERTICAL; fitsSystemWindows = true; addView(bar); addView(keys) }
+        return root
     }
 
     private fun paint() {
         val t = themeFor(this, settings.getInt("theme", 0))
+        root.setBackgroundColor(t.back)
         bar.setBackgroundColor(t.back)
         for (i in 0 until bar.childCount) (bar.getChildAt(i) as TextView).setTextColor(t.text)
     }
@@ -93,7 +112,10 @@ class Keyboard : InputMethodService() {
         address = kind == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_URI ||
             variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
-        keys.page = "abc"
+        val numeric = kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE || kind == InputType.TYPE_CLASS_DATETIME
+        keys.page = if (numeric) "num" else "abc"
+        query = null
+        showKeys()
         keys.caps = false
         keys.shift = false
         undo = null
@@ -121,10 +143,12 @@ class Keyboard : InputMethodService() {
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         used = null
+        if (!secret) copied()?.let { remember(it) }
         if (::keys.isInitialized) suggest()
     }
 
     private fun suggest() {
+        if (query != null) return showResults()
         val w = current().lowercase()
         val off = secret || !on("suggestions")
         val found = if (off || w.isEmpty()) emptyList()
@@ -147,9 +171,79 @@ class Keyboard : InputMethodService() {
         suggest()
     }
 
+    private val history = mutableListOf<String>()
+    private val pins by lazy { getSharedPreferences("pins", MODE_PRIVATE) }
+    private fun pinned() = pins.getStringSet("items", emptySet())!!
+
+    // the clipboard button opens the history in place of the keys
     private fun paste() {
-        val text = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)
-        if (text != null) currentInputConnection?.commitText(text, 1)
+        if (panel.visibility == View.VISIBLE) return showKeys()
+        if (!secret) copied()?.let { remember(it) }
+        fillPanel()
+        keys.visibility = View.GONE
+        panel.visibility = View.VISIBLE
+    }
+
+    private fun showKeys() { panel.visibility = View.GONE; keys.visibility = View.VISIBLE }
+
+    private fun remember(text: String) {
+        history.remove(text)
+        history.add(0, text)
+        while (history.size > 10) history.removeAt(history.size - 1)
+    }
+
+    private fun fillPanel() {
+        list.removeAllViews()
+        val color = themeFor(this, settings.getInt("theme", 0)).text
+        fun item(text: String) = TextView(this).apply {
+            this.text = text; textSize = 16f; maxLines = 2; setTextColor(color); setPadding(40, 30, 40, 30)
+            list.addView(this)
+        }
+        item("Tap to paste · hold to pin or unpin · 📋 to close").textSize = 12f
+        val saved = if (secret) emptySet() else pinned()
+        for (clip in saved + history.filter { it !in saved && !secret }) {
+            item((if (clip in saved) "📌 " else "") + clip).apply {
+                setOnClickListener { currentInputConnection?.commitText(clip, 1); showKeys() }
+                setOnLongClickListener {
+                    val next = pinned().toMutableSet()
+                    if (!next.remove(clip)) next.add(clip)
+                    pins.edit().putStringSet("items", next).apply()
+                    fillPanel()
+                    true
+                }
+            }
+        }
+    }
+
+    private var query: String? = null
+    private val emojiWords = ("love:❤️ heart:❤️ yeu:🥰 kiss:😘 smile:😊 happy:😄 vui:😄 laugh:😂 cuoi:😂 sad:😢 buon:😢 cry:😭 khoc:😭 " +
+        "angry:😡 gian:😡 wow:😱 cool:😎 think:🤔 sleep:😴 ngu:😴 sick:😷 party:🥳 like:👍 ok:👌 no:👎 clap:👏 thanks:🙏 " +
+        "camon:🙏 hello:👋 chao:👋 strong:💪 fire:🔥 star:⭐ gift:🎁 cake:🎂 birthday:🎂 flower:🌹 hoa:🌸 dog:🐶 cho:🐶 " +
+        "cat:🐱 meo:🐱 fish:🐠 sun:☀️ moon:🌙 rain:🌈 food:🍜 pho:🍜 rice:🍚 coffee:☕ cafe:☕ tea:🍵 beer:🍺 pizza:🍕 " +
+        "apple:🍎 fruit:🍉 car:🚗 bike:🚲 plane:✈️ home:🏠 nha:🏠 beach:🏖️ phone:📱 music:🎧 game:🎮 ball:⚽ money:💰 " +
+        "tien:💰 time:⏰ key:🔑 book:📚 check:✅ wrong:❌").split(" ").map { it.substringBefore(':') to it.substringAfter(':') }
+
+    private fun showResults() {
+        val q = query ?: return
+        val found = emojiWords.filter { it.first.startsWith(q) }.map { it.second }.distinct()
+        slots.forEachIndexed { i, v ->
+            v.tag = null
+            v.visibility = View.VISIBLE
+            v.text = if (q.isEmpty()) (if (i == 1) "Type to find emoji" else "") else found.getOrElse(i) { "" }
+        }
+    }
+
+    // while searching, letters go to the search box instead of the app
+    private fun search(k: String): Boolean {
+        val q = query ?: return false
+        when {
+            k == "⇧" || k == "?123" || k == "abc" || k == "lang" -> return false
+            k == "⌫" -> query = q.dropLast(1)
+            k.length == 1 && k[0].isLetter() -> query = q + k.lowercase()
+            else -> { query = null; suggest(); return true }
+        }
+        showResults()
+        return true
     }
 
     // true if a and b differ by one insert, delete, change or swap
@@ -181,6 +275,8 @@ class Keyboard : InputMethodService() {
 
     private fun press(k: String) {
         val ic = currentInputConnection ?: return
+        if (k == "search") { query = ""; showResults(); return }
+        if (search(k)) return
         when (k) {
             "⇧" -> {
                 val now = SystemClock.uptimeMillis()

@@ -15,7 +15,9 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.MotionEvent
+import android.widget.LinearLayout
 import android.view.View
 
 class Theme(val back: Int, val text: Int, val accent: Int)
@@ -44,6 +46,13 @@ fun KeysView.configure(p: SharedPreferences) {
     holdSymbols = p.getBoolean("holdSymbols", true)
     holdMs = p.getInt("holdMs", 300)
     heightDp = p.getInt("height", 260)
+    bottomDp = p.getInt("bottom", 0)
+    cursorMs = p.getInt("cursorMs", 500)
+    (layoutParams as? LinearLayout.LayoutParams)?.let {
+        val side = p.getInt("onehand", 0)
+        it.width = if (side == 0) -1 else (resources.displayMetrics.widthPixels * 0.82f).toInt()
+        it.gravity = if (side == 2) Gravity.END else Gravity.START
+    }
     showPopup = p.getBoolean("popup", true)
     borders = p.getBoolean("borders", false)
     canSwitch = p.getBoolean("vietnamese", true)
@@ -76,6 +85,10 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
     var holdSymbols = true
     var holdMs = 300
     var heightDp = 260
+    var bottomDp = 0
+    var cursorMs = 500
+    private val recentStore = context.getSharedPreferences("recent", Context.MODE_PRIVATE)
+    private fun recent() = recentStore.getString("emoji", "")!!.split(" ").filter { it.isNotEmpty() }
     var language = "English"
     var canSwitch = true
     var showPopup = true
@@ -146,7 +159,7 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
     }
 
     fun refresh() { layoutKeys(); requestLayout(); invalidate() }
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (heightDp * dp).toInt())
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), ((heightDp + bottomDp) * dp).toInt())
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) = layoutKeys()
 
     private fun row(items: List<Pair<String, Float>>, top: Float, h: Float) {
@@ -160,8 +173,14 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
         val full = (heightDp * dp)
         if (page == "emoji") {
             val h = full / 5
-            emoji[category].second.split(" ").chunked(8).forEachIndexed { r, line -> row(line.map { it to 1.25f }, r * h, h) }
-            row(listOf("abc" to 2f) + emoji.map { it.first + "#" to 1.2f } + ("⌫" to 2f), 4 * h, h)
+            (if (category < 0) recent() else emoji[category].second.split(" ")).chunked(8).forEachIndexed { r, line -> row(line.map { it to 1.25f }, r * h, h) }
+            row(listOf("abc" to 2f, "🕘#" to 1.2f) + emoji.map { it.first + "#" to 1.2f } + ("🔍" to 1.2f) + ("⌫" to 2f), 4 * h, h)
+            return
+        }
+        if (page == "num") {
+            val h = full / 5
+            listOf("123-", "456+", "789⌫", "*0#⏎").forEachIndexed { i, r -> row(r.map { it.toString() to 2.5f }, i * h, h) }
+            row(listOf("abc" to 2f, "." to 2f, "," to 2f, "(" to 2f, ")" to 2f), 4 * h, h)
             return
         }
         val rows = if (page == "sym") listOf("1234567890", "@#$%&-+()/", "*\"':;!?_=", "~^|\\<>[]⌫")
@@ -255,9 +274,10 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
                 feedback()
                 handler.removeCallbacks(hideBubble)
                 bubble = keys.find { it.first == pressed }
-                    ?.takeIf { showPopup && !secret && page != "emoji" && it.first.length == 1 && it.first !in "⇧⌫☺⏎" }
+                    ?.takeIf { (name, _) -> showPopup && name !in listOf("⇧", "⌫", "☺", "⏎", "🔍", "?123", "abc", "space") &&
+                        (name.length == 1 || (page == "emoji" && !name.endsWith("#"))) }
                 if (pressed == "⌫") { done = true; onKey("⌫"); handler.postDelayed(repeat, 400) }
-                else handler.postDelayed(hold, if (pressed == "space") 500L else holdMs.toLong())
+                else handler.postDelayed(hold, if (pressed == "space") cursorMs.toLong() else holdMs.toLong())
                 if (pressed == "space") handler.postDelayed(arm, 300)
                 if (bubble != null) { pop = 0.3f; popTo(1f, 90) } else pop = 0f
                 invalidate()
@@ -293,9 +313,14 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
         cursor = false
         if (k != null && !done) when {
             k == "space" && held >= 300 && canSwitch -> switchLanguage(1f)
-            k == "☺" -> page = "emoji"
+            k == "☺" -> { category = if (recent().isEmpty()) 0 else -1; page = "emoji" }
+            k == "🔍" -> { page = "abc"; onKey("search") }
             k.length > 1 && k.endsWith("#") -> { category = emoji.indexOfFirst { it.first + "#" == k }; refresh(); animatePage() }
-            else -> onKey(k)
+            else -> {
+                if (page == "emoji" && k != "abc" && k != "⌫")
+                    recentStore.edit().putString("emoji", (listOf(k) + (recent() - k)).take(32).joinToString(" ")).apply()
+                onKey(k)
+            }
         }
         invalidate()
     }
