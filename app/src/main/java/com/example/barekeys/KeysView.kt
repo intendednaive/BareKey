@@ -78,6 +78,10 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
         get() = field || caps
         set(v) { field = v; invalidate() }
     var borders = false
+    var kind = "text"
+    var signed = false
+    var decimal = false
+    var action = ""
     private var pop = 0f
     private var popAnimator: ValueAnimator? = null
     var numberRow = true
@@ -153,7 +157,7 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
         if (k == "space") { cursor = true; done = true; armed = false; feedback(); invalidate() }
         else if (k != null && k.length == 1 && holdSymbols && page == "abc") hints[k[0]]?.let {
             done = true; feedback()
-            bubble = bubble?.let { b -> it.toString() to b.second }
+            bubble = bubble?.let { b -> it.toString() to b.second }; pop = 0.4f; popTo(1.25f, 140)
             invalidate(); onKey(it.toString())
         }
     }
@@ -179,16 +183,23 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
         }
         if (page == "num") {
             val h = full / 5
-            listOf("123-", "456+", "789⌫", "*0#⏎").forEachIndexed { i, r -> row(r.map { it.toString() to 2.5f }, i * h, h) }
-            row(listOf("abc" to 2f, "." to 2f, "," to 2f, "(" to 2f, ")" to 2f), 4 * h, h)
+            val date = kind == "datetime"
+            val grid = if (kind == "phone") listOf(listOf("1","2","3","-"), listOf("4","5","6","+"), listOf("7","8","9","⌫"), listOf("*","0","#","⏎"))
+                else listOf(listOf("1","2","3","⌫"), listOf("4","5","6", if (signed || date) "-" else ""),
+                    listOf("7","8","9", if (date) "/" else if (decimal) "." else ""),
+                    listOf(if (date) ":" else if (decimal) "," else "", "0", "", "⏎"))
+            grid.forEachIndexed { i, r -> row(r.map { it to 2.5f }, i * h, h) }
+            row(if (kind == "phone") listOf("abc" to 4f, "(" to 2f, ")" to 2f, "." to 2f) else listOf("abc" to 10f), 4 * h, h)
             return
         }
         val rows = if (page == "sym") listOf("1234567890", "@#$%&-+()/", "*\"':;!?_=", "~^|\\<>[]⌫")
             else listOfNotNull(if (numberRow) "1234567890" else null, "qwertyuiop", "asdfghjkl", "⇧zxcvbnm⌫")
         val h = full / (rows.size + 1)
         rows.forEachIndexed { i, r -> row(r.map { it.toString() to 1f }, i * h, h) }
-        row(listOfNotNull((if (page == "sym") "abc" else "?123") to 1.5f, if (emojiKey) "☺" to 1f else null,
-            "," to 1f, "space" to if (emojiKey) 4f else 5f, "." to 1f, "⏎" to 1.5f), rows.size * h, h)
+        val left = if (kind == "url") listOf("/", ":") else if (kind == "email") listOf("@") else
+            listOfNotNull(if (emojiKey) "☺" else null, ",")
+        row(listOf((if (page == "sym") "abc" else "?123") to 1.5f) + left.map { it to 1f } +
+            listOf("space" to 6f - left.size, "." to 1f, "⏎" to 1.5f), rows.size * h, h)
     }
 
     override fun onDraw(c: Canvas) {
@@ -197,6 +208,14 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
         val layer = c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * anim).toInt())
         c.translate(0f, (1 - anim) * 24 * dp)
         for ((k, r) in keys) {
+            if (k.isEmpty()) continue
+            val special = k in listOf("⇧", "⌫", "⏎", "?123", "abc", "☺")
+            val on = k == "⇧" && shift
+            if (special) {
+                paint.color = if (on) theme.accent else (theme.text and 0x00FFFFFF) or 0x1C000000
+                if (on && !caps) paint.alpha = 90
+                c.drawRoundRect(r.left + 3 * dp, r.top + 4 * dp, r.right - 3 * dp, r.bottom - 4 * dp, 10 * dp, 10 * dp, paint)
+            }
             if (borders) {
                 paint.color = (theme.text and 0x00FFFFFF) or 0x24000000
                 c.drawRoundRect(r.left + 3 * dp, r.top + 4 * dp, r.right - 3 * dp, r.bottom - 4 * dp, 8 * dp, 8 * dp, paint)
@@ -208,7 +227,7 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
                 val shift = if (swiping) dx else slide
                 c.save()
                 c.clipRect(r.left + 14 * dp, r.top, r.right - 14 * dp, r.bottom)
-                c.drawText(language, r.centerX() + shift, r.centerY(), paint)
+                c.drawText(if (canSwitch) "🌐 $language" else language, r.centerX() + shift, r.centerY(), paint)
                 if (swiping) c.drawText(if (language == "English") "Tiếng Việt" else "English",
                     r.centerX() + shift - Math.signum(shift) * r.width(), r.centerY(), paint)
                 c.restore()
@@ -219,9 +238,15 @@ class KeysView(context: Context, val onKey: (String) -> Unit, val feedback: () -
                 c.drawRoundRect(r.left + 16 * dp, r.centerY() + 8 * dp, r.right - 16 * dp, r.centerY() + 11 * dp, 4f, 4f, paint)
                 continue
             }
+            if (on && caps) paint.color = theme.back
+            if (k == "⏎" && action.isNotEmpty()) {
+                paint.textSize = 16 * dp
+                c.drawText(action, r.centerX(), r.centerY() + 6 * dp, paint)
+                continue
+            }
             if (k == "⇧" || k == "⌫" || k == "⏎") { drawSymbol(c, k, r.centerX(), r.centerY()); continue }
             val label = if (k.length > 1) k.removeSuffix("#") else k
-            paint.textSize = (if (k == "?123" || k == "abc") 16 else 24) * dp
+            paint.textSize = (if (k == "?123" || k == "abc") 16 else 24) * dp * (if (k == pressed) 0.85f else 1f)
             c.drawText(if (shift && label.length == 1) label.uppercase() else label, r.centerX(), r.centerY() + 8 * dp, paint)
         }
         c.restoreToCount(layer)

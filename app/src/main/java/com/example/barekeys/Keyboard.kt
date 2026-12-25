@@ -114,6 +114,27 @@ class Keyboard : InputMethodService() {
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
         val numeric = kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE || kind == InputType.TYPE_CLASS_DATETIME
         keys.page = if (numeric) "num" else "abc"
+        keys.kind = when {
+            kind == InputType.TYPE_CLASS_PHONE -> "phone"
+            kind == InputType.TYPE_CLASS_DATETIME -> "datetime"
+            kind == InputType.TYPE_CLASS_NUMBER -> "number"
+            address && variation == InputType.TYPE_TEXT_VARIATION_URI -> "url"
+            address -> "email"
+            else -> "text"
+        }
+        keys.signed = info.inputType and InputType.TYPE_NUMBER_FLAG_SIGNED != 0
+        keys.decimal = info.inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0
+        keys.action = if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) "" else
+            when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
+                EditorInfo.IME_ACTION_GO -> "Go"
+                EditorInfo.IME_ACTION_SEARCH -> "Search"
+                EditorInfo.IME_ACTION_SEND -> "Send"
+                EditorInfo.IME_ACTION_NEXT -> "Next"
+                EditorInfo.IME_ACTION_DONE -> "Done"
+                else -> ""
+            }
+        telexUndo = null
+        literal = false
         query = null
         showKeys()
         keys.caps = false
@@ -125,9 +146,21 @@ class Keyboard : InputMethodService() {
     }
 
     private fun autoCap() {
-        val type = currentInputEditorInfo?.inputType ?: return
-        keys.shift = on("autocap") && !secret && (currentInputConnection?.getCursorCapsMode(type) ?: 0) != 0
+        if (!::keys.isInitialized) return
+        val before = currentInputConnection?.getTextBeforeCursor(4, 0)?.toString() ?: return
+        val end = before.trimEnd(' ')
+        val start = before.isEmpty() || end.isEmpty() || end.endsWith("\n") ||
+            (end.length < before.length && end.last() in ".!?")
+        keys.shift = on("autocap") && !secret && !address && keys.page == "abc" && start
     }
+
+    override fun onUpdateSelection(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) {
+        super.onUpdateSelection(a, b, c, d, e, f)
+        autoCap()
+    }
+
+    private var telexUndo: Pair<String, String>? = null
+    private var literal = false
 
     private fun current() = currentInputConnection?.getTextBeforeCursor(40, 0)?.toString()
         ?.takeLastWhile { it.isLetter() || it == '\'' } ?: ""
@@ -291,6 +324,16 @@ class Keyboard : InputMethodService() {
             "abc" -> { keys.page = "abc"; return }
             "←", "→" -> { sendDownUpKeyEvents(if (k == "←") KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT); undo = null }
             "⌫" -> {
+                val t = telexUndo
+                telexUndo = null
+                // first backspace after a Telex change brings back the keys as typed
+                if (t != null && ic.getTextBeforeCursor(t.second.length, 0)?.toString() == t.second) {
+                    ic.deleteSurroundingText(t.second.length, 0)
+                    ic.commitText(t.first, 1)
+                    literal = true
+                    suggest()
+                    return
+                }
                 val u = undo
                 if (u != null && on("undo") && ic.getTextBeforeCursor(u.second.length, 0)?.toString() == u.second) {
                     ic.deleteSurroundingText(u.second.length, 0)
@@ -308,7 +351,7 @@ class Keyboard : InputMethodService() {
             }
             "space" -> {
                 val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
-                if (on("period") && before.length == 2 && before[0].isLetterOrDigit() && before[1] == ' ') {
+                if (!address && on("period") && before.length == 2 && before[0].isLetterOrDigit() && before[1] == ' ') {
                     ic.deleteSurroundingText(1, 0)
                     ic.commitText(". ", 1)
                     undo = null
@@ -318,17 +361,23 @@ class Keyboard : InputMethodService() {
                 }
                 autoCap()
             }
-            ".", "," -> { finishWord(k); if (on("autospace", false)) ic.commitText(" ", 1); autoCap() }
+            ".", "," -> { finishWord(k); if (!address && on("autospace", false)) ic.commitText(" ", 1); autoCap() }
             "⏎" -> { undo = null; if (!sendDefaultEditorAction(true)) ic.commitText("\n", 1) }
             else -> {
                 val typed = if (keys.shift) k.uppercase() else k
                 val word = current()
-                if (vietnamese && !secret && typed[0].isLetter()) {
+                if (word.isEmpty()) literal = false
+                telexUndo = null
+                if (vietnamese && !secret && !address && !literal && typed[0].isLetter()) {
+                    val out = Telex.type(word, typed[0])
+                    if (out != word + typed) telexUndo = (word + typed) to out
+                    // a repeated key cancelled a mark: keep the rest of this word as typed
+                    if (out.length > word.length && out.endsWith(typed) && out != word + typed) literal = true
                     ic.beginBatchEdit()
                     // drop a browser's highlighted autocomplete before rewriting the word
                     if (!ic.getSelectedText(0).isNullOrEmpty()) ic.commitText("", 1)
                     ic.deleteSurroundingText(word.length, 0)
-                    ic.commitText(Telex.type(word, typed[0]), 1)
+                    ic.commitText(out, 1)
                     ic.endBatchEdit()
                 } else ic.commitText(typed, 1)
                 keys.shift = false
