@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.example.barekeys"
     compileSdk = 34
-    defaultConfig { applicationId = "com.example.barekeys"; minSdk = 29; targetSdk = 34; versionCode = 12; versionName = "2.0" }
+    defaultConfig { applicationId = "com.example.barekeys"; minSdk = 29; targetSdk = 34; versionCode = 13; versionName = "2.1" }
     signingConfigs {
         getByName("debug") {
             val key = file("release.p12")

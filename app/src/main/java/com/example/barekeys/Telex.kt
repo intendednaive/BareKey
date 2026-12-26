@@ -5,8 +5,6 @@ object Telex {
         "oóòỏõọ", "ôốồổỗộ", "ơớờởỡợ", "uúùủũụ", "ưứừửữự", "yýỳỷỹỵ")
     private fun row(c: Char) = table.find { c in it }
 
-    private val syllable = Regex("(ngh|ng|nh|ch|gh|gi|kh|ph|th|tr|qu|[bcdđghklmnpqrstvx])?[aăâeêioôơuưy]{0,3}(ng|nh|ch|[cmnpt])?")
-
     // Returns the whole word after typing key
     fun type(word: String, key: Char): String {
         val upper = word.map { it.isUpperCase() }
@@ -17,8 +15,6 @@ object Telex {
         }.joinToString("")
         val k = key.lowercaseChar()
         var add = true
-        // leave English and other non-Vietnamese words alone
-        if (w.isNotEmpty() && !syllable.matches(w)) return word + key
         val toneKey = "zsfrxj".indexOf(k)
         val hasVowel = w.any { row(it) != null }
         if (toneKey >= 0 && hasVowel && !(toneKey == 0 && tone == 0)) {
@@ -36,16 +32,13 @@ object Telex {
             val uo = w.indexOf("uo")
             val ua = w.indexOf("ua")
             val i = w.indexOfLast { it in "aou" }
-            if (uo >= 0) { w = w.replaceRange(uo, uo + 2, if (w == "thuo" || w == "huo" || w == "quo") "uơ" else "ươ").toString(); add = false }
+            if (uo >= 0) { w = w.replaceRange(uo, uo + 2, "ươ"); add = false }
             else if (ua >= 0 && !w.startsWith("qua")) { w = w.replaceRange(ua, ua + 1, "ư"); add = false }
             else if (i >= 0) { w = w.replaceRange(i, i + 1, "ăơư"["aou".indexOf(w[i])].toString()); add = false }
             else if (w.any { it in "ăơư" }) w = w.replace('ă', 'a').replace('ơ', 'o').replace('ư', 'u')
-            else if (w.isNotEmpty()) { w += "ư"; add = false }
+            else { w += "ư"; add = false }
         }
         if (add) w += k
-        // "thuơ" followed by a final sound is really "thươ..."
-        val open = w.indexOf("uơ")
-        if (open >= 0 && open + 2 < w.length && !w.startsWith("qu")) w = w.replace("uơ", "ươ")
         if (tone > 0) w = place(w, tone)
         return w.mapIndexed { i, c ->
             if (upper.getOrElse(i) { key.isUpperCase() }) c.uppercaseChar() else c

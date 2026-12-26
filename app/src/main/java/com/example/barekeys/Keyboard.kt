@@ -133,8 +133,6 @@ class Keyboard : InputMethodService() {
                 EditorInfo.IME_ACTION_DONE -> "Done"
                 else -> ""
             }
-        telexUndo = null
-        literal = false
         query = null
         showKeys()
         keys.caps = false
@@ -158,9 +156,6 @@ class Keyboard : InputMethodService() {
         super.onUpdateSelection(a, b, c, d, e, f)
         autoCap()
     }
-
-    private var telexUndo: Pair<String, String>? = null
-    private var literal = false
 
     private fun current() = currentInputConnection?.getTextBeforeCursor(40, 0)?.toString()
         ?.takeLastWhile { it.isLetter() || it == '\'' } ?: ""
@@ -324,16 +319,6 @@ class Keyboard : InputMethodService() {
             "abc" -> { keys.page = "abc"; return }
             "←", "→" -> { sendDownUpKeyEvents(if (k == "←") KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT); undo = null }
             "⌫" -> {
-                val t = telexUndo
-                telexUndo = null
-                // first backspace after a Telex change brings back the keys as typed
-                if (t != null && ic.getTextBeforeCursor(t.second.length, 0)?.toString() == t.second) {
-                    ic.deleteSurroundingText(t.second.length, 0)
-                    ic.commitText(t.first, 1)
-                    literal = true
-                    suggest()
-                    return
-                }
                 val u = undo
                 if (u != null && on("undo") && ic.getTextBeforeCursor(u.second.length, 0)?.toString() == u.second) {
                     ic.deleteSurroundingText(u.second.length, 0)
@@ -366,18 +351,12 @@ class Keyboard : InputMethodService() {
             else -> {
                 val typed = if (keys.shift) k.uppercase() else k
                 val word = current()
-                if (word.isEmpty()) literal = false
-                telexUndo = null
-                if (vietnamese && !secret && !address && !literal && typed[0].isLetter()) {
-                    val out = Telex.type(word, typed[0])
-                    if (out != word + typed) telexUndo = (word + typed) to out
-                    // a repeated key cancelled a mark: keep the rest of this word as typed
-                    if (out.length > word.length && out.endsWith(typed) && out != word + typed) literal = true
+                if (vietnamese && !secret && typed[0].isLetter()) {
                     ic.beginBatchEdit()
                     // drop a browser's highlighted autocomplete before rewriting the word
                     if (!ic.getSelectedText(0).isNullOrEmpty()) ic.commitText("", 1)
                     ic.deleteSurroundingText(word.length, 0)
-                    ic.commitText(out, 1)
+                    ic.commitText(Telex.type(word, typed[0]), 1)
                     ic.endBatchEdit()
                 } else ic.commitText(typed, 1)
                 keys.shift = false

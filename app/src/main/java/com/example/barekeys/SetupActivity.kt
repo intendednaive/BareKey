@@ -78,7 +78,7 @@ class SetupActivity : Activity() {
         button("2. Choose BareKeys") { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
         item("Try typing", "", EditText(this).apply { hint = "3. Try typing here" })
         header("🌐  Languages")
-        toggle("Vietnamese (Telex)", "vietnamese", help = "Swipe the spacebar to switch. Backspace right after an accent restores the typed letters.")
+        toggle("Vietnamese (Telex)", "vietnamese", help = "Swipe the spacebar to switch.")
         header("✍️  Typing")
         toggle("Predictions", "suggestions")
         toggle("Autocorrect (English)", "autocorrect")
